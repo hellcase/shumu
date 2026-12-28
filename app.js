@@ -134,7 +134,42 @@
   if(byId('pair')) {
     const data=JSON.parse(byId('entries').textContent)
     const a=byId('a'), b=byId('b')
+    const filters=[]
+    const clean=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+    const searchRows=data.map(x=>[x,clean(x.name+' '+x.author)])
     for(const select of [a,b]){
+      if(data.some(x=>x.book)){
+        const initial=select.value
+        const field=element('div','')
+        field.className='match-book'
+        const label=select.parentElement
+        const query=document.createElement('input')
+        query.type='search'
+        query.placeholder='搜书名或作者'
+        query.setAttribute('aria-label','搜索'+label.firstChild.textContent)
+        query.maxLength=80
+        const note=element('small','')
+        note.setAttribute('role','status')
+        label.before(field)
+        field.append(query,label,note)
+        const fill=(keep,sync)=>{
+          const terms=query.value.trim().split(/\s+/).map(clean).filter(Boolean)
+          const rows=searchRows.filter(([,s])=>terms.every(t=>s.includes(t)))
+          note.textContent=terms.length?(rows.length?'匹配 '+rows.length+' 条':'没有匹配项，保留原书目'):''
+          const opts=rows.map(([x])=>new Option(x.name+' · '+x.author+' · '+x.chap+' 章',x.id))
+          if(!opts.length){
+            const current=data.find(x=>x.id===keep)
+            opts.push(new Option(current.name+' · '+current.author,current.id))
+          }
+          select.replaceChildren(...opts)
+          if(opts.some(o=>o.value===keep))select.value=keep
+          if(sync) update(true)
+        }
+        fill(initial,false)
+        query.addEventListener('input',e=>{if(!e.isComposing)fill(select.value,true)})
+        query.addEventListener('compositionend',()=>fill(select.value,true))
+        filters.push(()=>{if(query.value){query.value='';fill(select.value,false)}})
+      }
       const key=param().searchParams.get(select.id)
       if(data.some(x=>x.id===key)) select.value=key
     }
@@ -147,7 +182,7 @@
     function panel(x){
       const side=document.createElement('section')
       const a=element('a',x.name+' ↗')
-      a.href=x.slug+'.html#'+x.id
+      a.href=x.book?'book/'+x.book+'.html':x.slug+'.html#'+x.id
       const title=document.createElement('h2')
       title.append(a)
       const dl=document.createElement('dl')
@@ -160,7 +195,7 @@
       byId('sides').replaceChildren(panel(x),panel(y))
       const delta=(m,n,k)=>m===n?k+'相同':k+'相差 '+fmt(m-n)+(k==='字数'?' 字':' 章')
       byId('difference').textContent=x.id===y.id?'两边选中了同一条记录。换一条试试。':[
-        x.slug===y.slug?'同一书名组':'不同书名组',x.author===y.author?'目录署名相同':'目录署名不同',delta(x.chap,y.chap,'章数'),delta(x.count,y.count,'字数')].join('，')+'。'
+        (x.name===y.name||x.slug&&x.slug===y.slug)?'同一书名组':'不同书名组',x.author===y.author?'目录署名相同':'目录署名不同',delta(x.chap,y.chap,'章数'),delta(x.count,y.count,'字数')].join('，')+'。'
       byId('message').textContent=''
       if(sync) {
         const u=param()
@@ -169,8 +204,9 @@
         replace(u)
       }
     }
-    byId('pair').addEventListener('change',()=>update(true))
-    byId('flip').addEventListener('click',()=>{ const temp=a.value; a.value=b.value; b.value=temp; update(true) })
+    byId('pair').addEventListener('submit',e=>e.preventDefault())
+    byId('pair').addEventListener('change',e=>{if(e.target.tagName==='SELECT')update(true)})
+    byId('flip').addEventListener('click',()=>{ filters.forEach(fn=>fn());const temp=a.value; a.value=b.value; b.value=temp; update(true) })
     byId('copy').addEventListener('click',async()=>{
       update(true)
       try{ await navigator.clipboard.writeText(location.href);byId('message').textContent='对照链接已复制' }
